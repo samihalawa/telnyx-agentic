@@ -1,6 +1,6 @@
 ---
 name: telnyx-agentic
-description: Use when the user asks an agent to make, debug, or automate Telnyx outbound AI voice calls, single-call or campaign-scale, with AI assistants, Missions tracking, DTMF/IVR navigation, transcript polling, retries, and proof logs. Best for agentic calling, 10-100 lead outreach campaigns, voicemail attempts, call-control recovery, and turning one-off Telnyx snippets into reliable operations.
+description: Use when the user asks an agent to make, debug, or automate Telnyx outbound AI voice calls, single-call or campaign-scale, with natural-voice auditioning, AI assistants, Missions tracking, DTMF/IVR navigation, transcript polling, retries, and proof logs. Best for agentic calling, 10-100 lead outreach campaigns, voicemail attempts, call-control recovery, and turning one-off Telnyx snippets into reliable operations.
 ---
 
 # Telnyx Agentic
@@ -168,6 +168,60 @@ curl -sS -X PATCH "https://api.telnyx.com/v2/outbound_voice_profiles/$PROFILE_ID
 ```
 
 Preserve existing countries and add only the required destination. Re-read the profile after patching.
+
+## Natural Voice Selection And Audition Gate
+
+Do not launch a serious call or campaign with an opaque voice id copied from another assistant, language, or prior run. Voice-model tier alone is not a quality guarantee: the selected speaker's locale, accent, and intended use matter more than a generic `Ultra`, `HD`, or `natural` label.
+
+Before the first external call, or whenever the user says the voice sounds robotic, synthetic, foreign, or unlike the intended caller:
+
+1. Fetch the current live voice catalog and inspect the exact selected voice record.
+2. Verify its `language`, locale/accent, gender if requested, description, provider, and use case. For a Spanish call in Spain, prefer exact `es-ES`/Castilian voices described for conversation, interaction, customer service, or everyday speech. Avoid broadcast, narrator, announcer, audiobook, and character voices unless that is the requested style.
+3. Generate the same representative 10-20 second script with 3-5 matching candidates. Include difficult names, numbers, products, and the required recording disclosure.
+4. Evaluate both the source audio and an 8 kHz mono phone-emulated copy. A clean studio preview does not prove the PSTN call will sound natural.
+5. Check intelligibility, pronunciation, pace, pauses, and turn openings. Let the user choose when naturalness is subjective; otherwise use the candidate with the strongest locale/use-case match and document the basis.
+6. Save the chosen voice id plus its observed catalog metadata and audition filenames in the campaign ledger. Change voice only at a campaign boundary unless an observed failure requires pausing immediately.
+
+Fetch and resolve the live catalog shape:
+
+```bash
+curl -sS "https://api.telnyx.com/v2/text-to-speech/voices" \
+  -H "Authorization: Bearer $TELNYX_API_KEY" > voices.json
+
+VOICE_ID="<candidate_voice_id>"
+jq --arg id "$VOICE_ID" '.voices[] | select(.id == $id)' voices.json
+```
+
+Generate a real audition with the currently observed REST path:
+
+```bash
+VOICE_ID="<candidate_voice_id>"
+SAMPLE_TEXT="Hola, buenas. Esta llamada se está grabando. Llamaba para hacer una consulta breve."
+
+jq -n --arg voice "$VOICE_ID" --arg text "$SAMPLE_TEXT" \
+  '{voice:$voice,text:$text,response_format:"mp3"}' |
+curl -sS --fail-with-body \
+  -X POST "https://api.telnyx.com/v2/text-to-speech/speech" \
+  -H "Authorization: Bearer $TELNYX_API_KEY" \
+  -H "Content-Type: application/json" \
+  --data-binary @- \
+  -o audition.mp3
+
+ffmpeg -hide_banner -loglevel error -y -i audition.mp3 \
+  -ar 8000 -ac 1 -b:a 32k audition-phone-8khz.mp3
+```
+
+Read the response body and `Content-Type`; a `.mp3` filename containing a JSON 404/422 error is not an audition. Telnyx endpoint and schema documentation can drift, so if this path fails, inspect the current official API reference and the live error before trying a different path.
+
+`language_boost` can improve recognition or pronunciation where supported; it does not convert a voice trained/labeled for another language into a native voice. Never use it as a substitute for selecting the correct locale.
+
+Natural delivery also depends on the assistant prompt:
+
+- Keep the legally or operationally required disclosure exact, but allow natural variation in the rest of the greeting.
+- Prefer one conversational sentence at a time over a long verbatim monologue.
+- Avoid repeated self-introductions, overly formal wording, and stacked questions.
+- Start near the provider default speed. Make small changes only after listening through the phone-emulated path; extreme speed/style settings usually make synthesis less natural.
+- Treat `expressive_mode`, style, similarity, and speaker-boost fields as provider- and voice-specific. Use only fields present in the currently observed assistant/voice schema.
 
 ## Assistant Pattern
 
