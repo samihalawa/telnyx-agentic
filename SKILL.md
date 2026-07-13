@@ -1,6 +1,6 @@
 ---
 name: telnyx-agentic
-description: Use when the user asks an agent to make, debug, or automate Telnyx outbound AI voice calls, single-call or campaign-scale, with natural-voice auditioning, AI assistants, Missions tracking, DTMF/IVR navigation, transcript polling, retries, and proof logs. Best for agentic calling, 10-100 lead outreach campaigns, voicemail attempts, call-control recovery, and turning one-off Telnyx snippets into reliable operations.
+description: Use when the user asks an agent to make, debug, or automate Telnyx outbound AI voice calls, single-call or campaign-scale, with verified caller IDs, natural-voice auditioning, AI assistants, Missions tracking, DTMF/IVR navigation, transcript polling, retries, and proof logs. Best for agentic calling, 10-100 lead outreach campaigns, voicemail attempts, call-control recovery, and turning one-off Telnyx snippets into reliable operations.
 ---
 
 # Telnyx Agentic
@@ -77,7 +77,7 @@ Execution rules:
 - Call in small batches; default concurrency is 1 unless the user explicitly wants parallel calling and the Telnyx account/channel limits support it.
 - Use retry policy: one initial call, one later retry for no-answer/busy/temporary IVR failure, no retry after explicit refusal or do-not-call.
 - Save every attempt: queued response, conversation id, call state, transcript, outcome classification, and next step.
-- Classify outcomes as `interested`, `callback_requested`, `send_info`, `not_interested`, `wrong_number`, `voicemail_left`, `no_answer`, `ivr_dead_end`, `failed`, or `needs_human_review`.
+- Classify outcomes as `interested`, `callback_requested`, `send_info`, `not_interested`, `wrong_number`, `voicemail_left`, `no_answer`, `automated_attendant`, `sms_link_promised`, `ivr_dead_end`, `failed`, or `needs_human_review`.
 - Adjust the assistant only at campaign boundaries or after clear evidence from transcripts. Do not rewrite instructions after every single call unless a repeated failure pattern appears.
 - If the assistant makes a systematic mistake, pause further calls, patch the assistant prompt, record the change, and resume.
 
@@ -168,6 +168,40 @@ curl -sS -X PATCH "https://api.telnyx.com/v2/outbound_voice_profiles/$PROFILE_ID
 ```
 
 Preserve existing countries and add only the required destination. Re-read the profile after patching.
+
+## Verified External Caller IDs
+
+When the user wants a mobile, landline, or other number not purchased in the Telnyx account to appear as `From`, verify ownership before using it. Never assume that possession, prior use, or a phone number mentioned in account data makes it an authorized caller ID.
+
+1. List `GET /v2/verified_numbers` and look for an exact E.164 match.
+2. If absent and the user asked to add it, request verification with `POST /v2/verified_numbers` using `sms` or `call`.
+3. Preserve the confirmation-code safety gate. Ask the user for the exact received code; never guess, pad, or bypass it.
+4. Submit the code to `POST /v2/verified_numbers/{phone_number}/actions/verify`.
+5. Re-list verified numbers and require a non-empty exact match with `verified_at` before placing a call that displays the number.
+
+```bash
+CALLER_ID="+15551234567"
+
+curl -sS "https://api.telnyx.com/v2/verified_numbers" \
+  -H "Authorization: Bearer $TELNYX_API_KEY"
+
+curl -sS -X POST "https://api.telnyx.com/v2/verified_numbers" \
+  -H "Authorization: Bearer $TELNYX_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d "{\"phone_number\":\"$CALLER_ID\",\"verification_method\":\"sms\"}"
+
+VERIFICATION_CODE="<exact_code_from_user>"
+ENCODED_CALLER_ID="%2B15551234567"
+curl -sS -X POST \
+  "https://api.telnyx.com/v2/verified_numbers/$ENCODED_CALLER_ID/actions/verify" \
+  -H "Authorization: Bearer $TELNYX_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d "{\"verification_code\":\"$VERIFICATION_CODE\"}"
+```
+
+The assistant does not own the outbound caller ID. Supply the verified number in the TeXML call's `From` field for each call and confirm `metadata.from` in the resulting conversation.
+
+A verified external caller ID is not necessarily a Telnyx SMS-capable number and verification does not attach a messaging profile. If the destination promises to send an SMS to the caller ID, treat that as `sms_link_promised` until delivery is confirmed on the actual handset or messaging layer.
 
 ## Natural Voice Selection And Audition Gate
 
@@ -327,6 +361,10 @@ Summarize the exact transcript evidence:
 - campaign lead id and attempt number when applicable
 - outcome label and next action
 
+Do not infer human contact from `role: user`, a greeting, a recording disclosure, or a natural-sounding voice. Telnyx uses `user` for all remote audio, including prerecorded IVR and conversational routing bots. Classify `reached human` only when the transcript shows human-specific interaction such as a personal introduction, adaptive answers beyond a menu taxonomy, account-specific action, or an explicit live-agent handoff. Otherwise use `automated_attendant` or `ivr_dead_end`.
+
+A remote statement such as "we will send an SMS" proves only a promise. It does not prove delivery, link validity, case creation, or human escalation. Verify the SMS on the actual receiving layer and keep `sms_link_promised` separate from a completed next step.
+
 ## Outcome Table
 
 For campaigns, final output should include a compact table:
@@ -359,6 +397,9 @@ Use these hard-won rules when navigating phone menus:
 - Do not treat a directory lookup as success. If it asks for last-name letters and no contact name is known, exit or hang up rather than guessing.
 - Use `skip_turn` or silence while announcements are still playing.
 - Hang up stuck calls; then retry with improved instructions. Do not let an agent loop indefinitely.
+- When the router transcribes the assistant's words accurately but says it cannot identify the reason for the call, falsify an audio problem: this is usually an intent-taxonomy mismatch. On one evidence-based retry, replace diagnostic wording with one short user-goal phrase such as "I need help signing in to my profile" and keep it identical across attempts.
+- Prefer the service's own nouns (`profile`, `sign in`, `reader`, `transactions`) over internal diagnoses (`system lockout`, `risk restriction`) while talking to an intent router. Give the detailed diagnosis only after reaching a human or a free-form support agent.
+- Do not redial the same automated route indefinitely. After the router accurately hears at least two materially different category phrases across one or two calls but still cannot transfer or create a case, record `ivr_dead_end` and move to a different verified channel or official number.
 
 ## Recovery From Tool Failures
 
@@ -372,6 +413,8 @@ Telnyx API polling can fail from local DNS or remote disconnects while the call 
 6. Save the recovered transcript and state.
 
 Do not say the call failed just because local polling crashed.
+
+If one request succeeds and an otherwise identical poll returns `401` after changing credential sources, retry the same endpoint with the last proven API key before diagnosing a Telnyx outage or call failure. An auth-layer failure does not say anything about the live call state.
 
 For campaigns, after recovery save an event to the Mission or local ledger with the failure type and recovery action.
 
