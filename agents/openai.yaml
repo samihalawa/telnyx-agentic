@@ -1,4 +1,4 @@
 interface:
-  display_name: "Telnyx Agentic"
-  short_description: "Run Telnyx AI voice calls and multi-lead campaigns with Missions, DTMF, transcript polling, retries, and proof logs"
-  default_prompt: "Use $telnyx-agentic to place or debug Telnyx outbound AI calls and campaign-scale outreach. Verify TELNYX_API_KEY exists without printing it, choose one-off vs Missions mode, check phone numbers/outbound profiles/assistants, create or adjust campaign-specific assistants through the API when needed, navigate IVR menus with DTMF and skip_turn, recover from polling failures, save transcript proof, and report exact call or campaign evidence."
+  display_name: "Telnyx Autonomous Phone Agent"
+  short_description: "Supervise Telnyx calls live and verify their outcomes"
+  default_prompt: "Use $telnyx-phone-autonomous-skill to carry out an authorized call, supervise the same live session, and verify the outcome."
