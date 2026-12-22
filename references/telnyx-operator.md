@@ -15,6 +15,50 @@ Confirm current endpoint names, limits, and permissions in [the Telnyx API refer
 
 For assisted setup use a task-specific assistant. Configure its language, natural local voice, transcription language, and supported tools such as `skip_turn`, `send_dtmf`, and `hangup`. Read the updated assistant back. Use an owned-line test or TTS audition for unfamiliar voices. Test a greeting, digits, pronunciation, interruptions and silence. TeXML plus transcript supervision supports text direction. Human audio handoff or a listen-in bridge requires a separate supported SIP, Voice API or WebRTC design.
 
+### Default natural voice & telephony profile (Spanish / general)
+
+Unless the task or user specifies another voice, create or update outbound assistants with this verified natural-sounding baseline:
+
+```json
+{
+  "voice_settings": {
+    "voice": "Azure.es-ES-Marta:MAI-Voice-2-Flash",
+    "voice_speed": 1.0,
+    "background_audio": {
+      "type": "predefined_media",
+      "value": "office",
+      "volume": 0.5
+    },
+    "similarity_boost": 0.5,
+    "style": 0.0,
+    "use_speaker_boost": true,
+    "expressive_mode": false
+  },
+  "transcription": {
+    "model": "soniox/stt-rt-v6",
+    "fallback_models": [{"model": "deepgram/nova-3"}],
+    "language": "auto",
+    "settings": {
+      "enable_endpoint_detection": true,
+      "max_endpoint_delay_ms": 1100
+    }
+  },
+  "telephony_settings": {
+    "noise_suppression": "aicoustics",
+    "greeting_delay_ms": 450,
+    "user_idle_reply_secs": 10,
+    "recording_settings": {
+      "enabled": true,
+      "channels": "dual",
+      "format": "mp3",
+      "stop_on_conversation_end": false
+    }
+  }
+}
+```
+
+When an IVR asks for a time-sensitive numeric code or phone number and accepts keypad entry, inject a silent `send_dtmf` + `skip_turn` via `steer.py` as soon as the authorized code arrives rather than stalling with filler phrases (which can trigger IVR timeouts) or speaking digits aloud (which IVRs frequently misrecognize).
+
 If a dial is blocked because the caller ID or destination is not permitted, inspect the existing verified routes first. Caller-ID enrollment and shared voice profile changes require separate authorization. After an authorized change, read back the exact number and verification status or country list. A verified caller ID does not imply it can receive SMS through the application.
 
 After checking that no equivalent call is already open or recently launched, POST once. The sample omits personal dynamic variables. If verified facts are needed, transmit only approved fields in the documented `AIAssistantDynamicVariables` mapping.
